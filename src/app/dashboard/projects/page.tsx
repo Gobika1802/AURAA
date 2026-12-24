@@ -23,6 +23,7 @@ export default function ProjectsPage() {
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [state, setState] = useState<ClientFormState>({ ok: false, message: "" });
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
   const load = useCallback(async () => {
     if (!supabase || !profile) return;
@@ -36,20 +37,29 @@ export default function ProjectsPage() {
 
   async function createProject(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!supabase || !profile) return;
-    const fd = new FormData(e.currentTarget);
-    const { error } = await supabase.from("projects").insert({
-      user_id: profile.id,
-      title: String(fd.get("title") || "").trim(),
-      description: String(fd.get("description") || "").trim(),
-      link: String(fd.get("link") || "").trim(),
-      image_url: String(fd.get("imageUrl") || "").trim(),
-      completion_date: dateOrNull(String(fd.get("completionDate") || "").trim()),
-    });
-    setState(error ? { ok: false, message: `Could not add project: ${error.message}` } : { ok: true, message: "Project added." });
-    if (!error) {
-      e.currentTarget.reset();
-      load();
+    if (pending || !supabase || !profile) return;
+    // Capture synchronously: React nulls e.currentTarget after the first await.
+    const form = e.currentTarget;
+    setPending(true);
+    try {
+      const fd = new FormData(form);
+      const { error } = await supabase.from("projects").insert({
+        user_id: profile.id,
+        title: String(fd.get("title") || "").trim(),
+        description: String(fd.get("description") || "").trim(),
+        link: String(fd.get("link") || "").trim(),
+        image_url: String(fd.get("imageUrl") || "").trim(),
+        completion_date: dateOrNull(String(fd.get("completionDate") || "").trim()),
+      });
+      setState(error ? { ok: false, message: `Could not add project: ${error.message}` } : { ok: true, message: "Project added." });
+      if (!error) {
+        form.reset();
+        load();
+      }
+    } catch (err) {
+      setState({ ok: false, message: `Could not add project: ${err instanceof Error ? err.message : "Unexpected error"}` });
+    } finally {
+      setPending(false);
     }
   }
 
@@ -95,7 +105,7 @@ export default function ProjectsPage() {
       </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
-        <form onSubmit={createProject} className="panel h-fit p-6 space-y-4">
+        <form onSubmit={createProject} aria-busy={pending} className="panel h-fit p-6 space-y-4">
           <h2 className="font-display text-2xl font-bold text-white">Add a project</h2>
           <Field label="Title" name="title" required placeholder="Project name" />
           <TextareaField label="Description" name="description" rows={4} placeholder="What it is, what you did..." />
@@ -104,7 +114,16 @@ export default function ProjectsPage() {
             <Field label="Image URL" name="imageUrl" placeholder="https://..." />
           </div>
           <Field label="Completion date" name="completionDate" type="date" />
-          <button type="submit" className="btn btn-primary">Add project</button>
+          <button type="submit" disabled={pending} className="btn btn-primary">
+            {pending ? (
+              <>
+                <span aria-hidden="true" className="soft-dial" />
+                Adding Project...
+              </>
+            ) : (
+              "Add project"
+            )}
+          </button>
         </form>
 
         <section className="panel p-6">

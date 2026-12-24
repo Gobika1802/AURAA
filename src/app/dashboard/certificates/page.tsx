@@ -37,29 +37,31 @@ export default function CertificatesPage() {
 
   async function createCertificate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!supabase || !profile) return;
+    if (pending || !supabase || !profile) return;
+    // Capture synchronously: React nulls e.currentTarget after the first await.
+    const form = e.currentTarget;
     setPending(true);
     setState({ ok: false, message: "" });
 
-    const fd = new FormData(e.currentTarget);
-    const file = fd.get("file");
-    let fileData: { fileName: string; filePath: string; fileMime: string; fileSize: number } | null = null;
+    try {
+      const fd = new FormData(form);
+      const file = fd.get("file");
 
-    if (file instanceof File && file.size > 0) {
+      if (!(file instanceof File) || file.size === 0) {
+        setState({ ok: false, message: "Please upload your certificate file." });
+        return;
+      }
       if (file.size > MAX_SIZE) {
-        setPending(false);
         setState({ ok: false, message: "File is too large (max 10 MB)." });
         return;
       }
       if (!ALLOWED.has(file.type)) {
-        setPending(false);
         setState({ ok: false, message: "File type not allowed. Use PDF, PNG, JPG, or WEBP." });
         return;
       }
       const { data: sessionData } = await supabase.auth.getSession();
       const uid = sessionData.session?.user.id;
       if (!uid) {
-        setPending(false);
         setState({ ok: false, message: "You must be logged in to upload a file." });
         return;
       }
@@ -70,33 +72,35 @@ export default function CertificatesPage() {
         upsert: false,
       });
       if (uploadError) {
-        setPending(false);
         setState({
           ok: false,
-          message: `File upload failed: ${uploadError.message}. Apply the dashboard migration (storage bucket) or save without a file.`,
+          message: `File upload failed: ${uploadError.message}. Apply the dashboard migration (storage bucket) and try again.`,
         });
         return;
       }
-      fileData = { fileName: safeName, filePath: storagePath, fileMime: file.type, fileSize: file.size };
-    }
+      const fileData = { fileName: safeName, filePath: storagePath, fileMime: file.type, fileSize: file.size };
 
-    const issueDate = String(fd.get("issueDate") || "").trim();
-    const { error } = await supabase.from("certificates").insert({
-      user_id: profile.id,
-      title: String(fd.get("title") || "").trim(),
-      issuer: String(fd.get("issuer") || "").trim(),
-      issue_date: issueDate ? new Date(issueDate).toISOString() : null,
-      file_name: fileData?.fileName || "",
-      file_path: fileData?.filePath || "",
-      file_mime: fileData?.fileMime || "",
-      file_size: fileData?.fileSize || 0,
-    });
+      const issueDate = String(fd.get("issueDate") || "").trim();
+      const { error } = await supabase.from("certificates").insert({
+        user_id: profile.id,
+        title: String(fd.get("title") || "").trim(),
+        issuer: String(fd.get("issuer") || "").trim(),
+        issue_date: issueDate ? new Date(issueDate).toISOString() : null,
+        file_name: fileData?.fileName || "",
+        file_path: fileData?.filePath || "",
+        file_mime: fileData?.fileMime || "",
+        file_size: fileData?.fileSize || 0,
+      });
 
-    setPending(false);
-    setState(error ? { ok: false, message: `Could not save certificate: ${error.message}` } : { ok: true, message: "Certificate saved." });
-    if (!error) {
-      e.currentTarget.reset();
-      load();
+      setState(error ? { ok: false, message: `Could not save certificate: ${error.message}` } : { ok: true, message: "Certificate saved." });
+      if (!error) {
+        form.reset();
+        load();
+      }
+    } catch (err) {
+      setState({ ok: false, message: `Could not save certificate: ${err instanceof Error ? err.message : "Unexpected error"}` });
+    } finally {
+      setPending(false);
     }
   }
 
@@ -135,25 +139,37 @@ export default function CertificatesPage() {
       </p>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-        <form onSubmit={createCertificate} className="panel h-fit p-6 space-y-4" encType="multipart/form-data">
+        <form onSubmit={createCertificate} aria-busy={pending} className="panel h-fit p-6 space-y-4" encType="multipart/form-data">
           <h2 className="font-display text-2xl font-bold text-white">Add a certificate</h2>
           <FormMessage state={state} />
           <Field label="Certificate title" name="title" required placeholder="e.g. Web Development Internship" />
           <Field label="Issuer / organization" name="issuer" placeholder="e.g. Coursera, Company name" />
           <Field label="Issue date" name="issueDate" type="date" />
           <div>
-            <label className="label" htmlFor="file">Certificate file (optional)</label>
+            <label className="label" htmlFor="file">Certificate file <span className="text-accent">*</span></label>
             <input
               id="file"
               name="file"
               type="file"
+              required
+              onInvalid={(e) => {
+                e.preventDefault();
+                setState({ ok: false, message: "Please upload your certificate file." });
+              }}
               accept=".pdf,image/png,image/jpeg,image/webp"
               className="input file:mr-3 file:rounded-md file:border-0 file:bg-accent/15 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-accent"
             />
             <p className="field-hint">PDF, PNG, JPG, or WEBP. Max 10 MB. Stored privately in Supabase Storage.</p>
           </div>
           <button type="submit" disabled={pending} className="btn btn-primary">
-            {pending ? "Saving..." : "Save certificate"}
+            {pending ? (
+              <>
+                <span aria-hidden="true" className="soft-dial" />
+                Adding Certificate...
+              </>
+            ) : (
+              "Save certificate"
+            )}
           </button>
         </form>
 

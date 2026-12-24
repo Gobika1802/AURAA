@@ -19,6 +19,7 @@ export default function TasksPage() {
   const [state, setState] = useState<ClientFormState>({ ok: false, message: "" });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<"ALL" | TaskStatus>("ALL");
+  const [pending, setPending] = useState(false);
 
   const load = useCallback(async () => {
     if (!supabase || !profile) return;
@@ -46,21 +47,30 @@ export default function TasksPage() {
 
   async function createTask(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (!supabase || !profile) return;
-    const fd = new FormData(e.currentTarget);
-    const status = String(fd.get("status") || "PENDING") as TaskStatus;
-    const position = await nextPosition(status);
-    const { error } = await supabase.from("tasks").insert({
-      user_id: profile.id,
-      title: String(fd.get("title") || "").trim(),
-      description: String(fd.get("description") || "").trim(),
-      status,
-      position,
-    });
-    setState(error ? { ok: false, message: `Could not add task: ${error.message}` } : { ok: true, message: "Task created." });
-    if (!error) {
-      e.currentTarget.reset();
-      load();
+    if (pending || !supabase || !profile) return;
+    // Capture synchronously: React nulls e.currentTarget after the first await.
+    const form = e.currentTarget;
+    setPending(true);
+    try {
+      const fd = new FormData(form);
+      const status = String(fd.get("status") || "PENDING") as TaskStatus;
+      const position = await nextPosition(status);
+      const { error } = await supabase.from("tasks").insert({
+        user_id: profile.id,
+        title: String(fd.get("title") || "").trim(),
+        description: String(fd.get("description") || "").trim(),
+        status,
+        position,
+      });
+      setState(error ? { ok: false, message: `Could not add task: ${error.message}` } : { ok: true, message: "Task created." });
+      if (!error) {
+        form.reset();
+        load();
+      }
+    } catch (err) {
+      setState({ ok: false, message: `Could not add task: ${err instanceof Error ? err.message : "Unexpected error"}` });
+    } finally {
+      setPending(false);
     }
   }
 
@@ -137,7 +147,7 @@ export default function TasksPage() {
               ))}
             </div>
           </div>
-          <form onSubmit={createTask} className="mt-5 grid gap-4 lg:grid-cols-[1fr_1fr_220px_auto] lg:items-end">
+          <form onSubmit={createTask} aria-busy={pending} className="mt-5 grid gap-4 lg:grid-cols-[1fr_1fr_220px_auto] lg:items-end">
             <Field label="Task title" name="title" required placeholder="What needs to be done?" />
             <Field label="Description (optional)" name="description" placeholder="Extra details" />
             <div>
@@ -148,7 +158,16 @@ export default function TasksPage() {
                 <option value="COMPLETED">Completed</option>
               </select>
             </div>
-            <button type="submit" className="btn btn-primary">Add task</button>
+            <button type="submit" disabled={pending} className="btn btn-primary">
+              {pending ? (
+                <>
+                  <span aria-hidden="true" className="soft-dial" />
+                  Adding Task...
+                </>
+              ) : (
+                "Add task"
+              )}
+            </button>
           </form>
           <div className="mt-3">
             <FormMessage state={state} />

@@ -1,4 +1,12 @@
-export type RoadmapStage = { level: string; title: string; topics: string[] };
+export type RoadmapStage = {
+  level: string;
+  title: string;
+  topics: string[];
+  summary: string;
+  whyItMatters: string;
+  practice: string;
+  nextStep: string;
+};
 export type DomainRoadmap = { domain: string; branch: string; stages: RoadmapStage[] };
 
 export const DOMAIN_BRANCHES: Record<string, string[]> = {
@@ -83,6 +91,49 @@ function fill(topics: string[], branch: string) {
   return topics.map((t) => t.replaceAll("{branch}", branch));
 }
 
+// Short, beginner-friendly guidance shown on every stage. The wording is
+// shared across domains (the topics themselves stay domain-specific);
+// "{branch}" is substituted with the learner's chosen branch.
+const STAGE_GUIDES: Record<string, { summary: string; whyItMatters: string; practice: string }> = {
+  Basics: {
+    summary: "Start here: understand what {branch} is and get comfortable with the basic tools. No experience needed.",
+    whyItMatters: "Everything later builds on these foundations, so learning them well now prevents confusion later.",
+    practice: "Set up your tools and finish one small starter exercise using the topics above.",
+  },
+  Beginner: {
+    summary: "Start doing {branch} yourself by applying the basics to small, guided tasks, one topic at a time.",
+    whyItMatters: "This is where theory turns into skill — you learn by building, testing, and fixing mistakes.",
+    practice: "Build a small end-to-end {branch} mini-project that combines at least two topics from this stage.",
+  },
+  Intermediate: {
+    summary: "Tackle realistic {branch} work and learn how the topics connect into complete workflows.",
+    whyItMatters: "Real projects and roles expect this level: independent, complete work rather than isolated topics.",
+    practice: "Complete a realistic {branch} project from start to finish.",
+  },
+  Advanced: {
+    summary: "Polish your {branch} work to a professional standard and learn to handle harder, real-world problems.",
+    whyItMatters: "These habits make your work reliable and professional, not just practice exercises.",
+    practice: "Finish a capstone {branch} project and add it to your portfolio.",
+  },
+};
+
+function fillText(text: string, branch: string) {
+  return text.replaceAll("{branch}", branch);
+}
+
+function buildStage(level: string, title: string, topics: string[], branch: string): RoadmapStage {
+  const guide = STAGE_GUIDES[level];
+  return {
+    level,
+    title,
+    topics,
+    summary: fillText(guide.summary, branch),
+    whyItMatters: fillText(guide.whyItMatters, branch),
+    practice: fillText(guide.practice, branch),
+    nextStep: "",
+  };
+}
+
 export function getBranchesForDomain(domain: string): string[] {
   return DOMAIN_BRANCHES[domain] || [];
 }
@@ -90,14 +141,17 @@ export function getBranchesForDomain(domain: string): string[] {
 export function getRoadmap(domain: string, branch: string): DomainRoadmap | null {
   const bank = BANKS[domain];
   if (!bank || !branch) return null;
-  return {
-    domain,
-    branch,
-    stages: [
-      { level: "Basics", title: `${branch} Foundations`, topics: fill(bank.basics, branch) },
-      { level: "Beginner", title: `Core ${branch} Skills`, topics: fill(bank.beginner, branch) },
-      { level: "Intermediate", title: `Building Real ${branch} Work`, topics: fill(bank.intermediate, branch) },
-      { level: "Advanced", title: `Professional ${branch}`, topics: fill(bank.advanced, branch) },
-    ],
-  };
+  const stages: RoadmapStage[] = [
+    buildStage("Basics", `${branch} Foundations`, fill(bank.basics, branch), branch),
+    buildStage("Beginner", `Core ${branch} Skills`, fill(bank.beginner, branch), branch),
+    buildStage("Intermediate", `Building Real ${branch} Work`, fill(bank.intermediate, branch), branch),
+    buildStage("Advanced", `Professional ${branch}`, fill(bank.advanced, branch), branch),
+  ];
+  stages.forEach((stage, index) => {
+    const next = stages[index + 1];
+    stage.nextStep = next
+      ? `Next: ${next.level} — ${next.title}`
+      : `Pick a specialization in ${branch} and keep building your portfolio.`;
+  });
+  return { domain, branch, stages };
 }

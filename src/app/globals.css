@@ -291,3 +291,34 @@ table.admin-table td {
 table.admin-table tr:last-child td {
   border-bottom: none;
 }
+
+/* Soft dial spinner shown inside the Add Project / Task / Certificate
+   buttons while saving. Sits on the purple .btn-primary, so a translucent
+   white track with a brighter arc matches the theme. */
+@keyframes soft-dial-rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes soft-dial-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.soft-dial {
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: rgba(255, 255, 255, 0.95);
+  animation: soft-dial-in 180ms ease-out, soft-dial-rotate 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .soft-dial {
+    animation: none;
+  }
+}
