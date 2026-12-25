@@ -18,6 +18,8 @@ export type Profile = {
   league_updated_at: string | null;
   domain: string;
   domain_branch: string;
+  // Completed roadmap topic keys per "<domain>|<branch>" roadmap.
+  roadmap_progress?: Record<string, string[]> | null;
   joined_at: string;
 };
 

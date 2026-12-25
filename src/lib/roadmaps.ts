@@ -1,11 +1,9 @@
+export type RoadmapTopic = { id: string; label: string };
+
 export type RoadmapStage = {
   level: string;
   title: string;
-  topics: string[];
-  summary: string;
-  whyItMatters: string;
-  practice: string;
-  nextStep: string;
+  topics: RoadmapTopic[];
 };
 export type DomainRoadmap = { domain: string; branch: string; stages: RoadmapStage[] };
 
@@ -91,47 +89,55 @@ function fill(topics: string[], branch: string) {
   return topics.map((t) => t.replaceAll("{branch}", branch));
 }
 
-// Short, beginner-friendly guidance shown on every stage. The wording is
-// shared across domains (the topics themselves stay domain-specific);
-// "{branch}" is substituted with the learner's chosen branch.
-const STAGE_GUIDES: Record<string, { summary: string; whyItMatters: string; practice: string }> = {
-  Basics: {
-    summary: "Start here: understand what {branch} is and get comfortable with the basic tools. No experience needed.",
-    whyItMatters: "Everything later builds on these foundations, so learning them well now prevents confusion later.",
-    practice: "Set up your tools and finish one small starter exercise using the topics above.",
-  },
-  Beginner: {
-    summary: "Start doing {branch} yourself by applying the basics to small, guided tasks, one topic at a time.",
-    whyItMatters: "This is where theory turns into skill — you learn by building, testing, and fixing mistakes.",
-    practice: "Build a small end-to-end {branch} mini-project that combines at least two topics from this stage.",
-  },
-  Intermediate: {
-    summary: "Tackle realistic {branch} work and learn how the topics connect into complete workflows.",
-    whyItMatters: "Real projects and roles expect this level: independent, complete work rather than isolated topics.",
-    practice: "Complete a realistic {branch} project from start to finish.",
-  },
-  Advanced: {
-    summary: "Polish your {branch} work to a professional standard and learn to handle harder, real-world problems.",
-    whyItMatters: "These habits make your work reliable and professional, not just practice exercises.",
-    practice: "Finish a capstone {branch} project and add it to your portfolio.",
-  },
-};
-
-function fillText(text: string, branch: string) {
-  return text.replaceAll("{branch}", branch);
+function slugify(text: string) {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
-function buildStage(level: string, title: string, topics: string[], branch: string): RoadmapStage {
-  const guide = STAGE_GUIDES[level];
-  return {
-    level,
-    title,
-    topics,
-    summary: fillText(guide.summary, branch),
-    whyItMatters: fillText(guide.whyItMatters, branch),
-    practice: fillText(guide.practice, branch),
-    nextStep: "",
-  };
+// Stable, unique topic IDs derived from the stage + topic text (not array
+// position), e.g. "foundations:networking-basics-tcp-ip-dns".
+function toTopics(labels: string[], level: string): RoadmapTopic[] {
+  return labels.map((label) => ({ id: `${slugify(level)}:${slugify(label)}`, label }));
+}
+
+// Saved progress may contain legacy positional keys ("<stage>:<topic>") from
+// the first version; map those onto the topic IDs for the same roadmap and
+// drop anything that no longer matches a real topic.
+export function normalizeRoadmapProgress(
+  raw: Record<string, string[]> | null | undefined,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  if (!raw) return out;
+  for (const [roadmapKey, keys] of Object.entries(raw)) {
+    const sep = roadmapKey.indexOf("|");
+    if (sep < 0) continue;
+    const roadmap = getRoadmap(roadmapKey.slice(0, sep), roadmapKey.slice(sep + 1));
+    if (!roadmap) continue;
+    const legacyToId = new Map<string, string>(
+      roadmap.stages.flatMap((stage, s) => stage.topics.map((topic, t) => [`${s}:${t}`, topic.id] as const)),
+    );
+    const valid = new Set(roadmap.stages.flatMap((stage) => stage.topics.map((topic) => topic.id)));
+    const normalized = (keys ?? []).map((key) => legacyToId.get(key) ?? key).filter((key) => valid.has(key));
+    if (normalized.length > 0) out[roadmapKey] = [...new Set(normalized)];
+  }
+  return out;
+}
+
+// Pure toggle used by the page: returns a new progress map with exactly one
+// topic added/removed under exactly one roadmap key.
+export function applyTopicToggle(
+  progress: Record<string, string[]>,
+  roadmapKey: string,
+  topicId: string,
+): Record<string, string[]> {
+  const current = progress[roadmapKey] ?? [];
+  const nextList = current.includes(topicId) ? current.filter((key) => key !== topicId) : [...current, topicId];
+  const next = { ...progress };
+  if (nextList.length > 0) next[roadmapKey] = nextList;
+  else delete next[roadmapKey];
+  return next;
 }
 
 export function getBranchesForDomain(domain: string): string[] {
@@ -141,17 +147,14 @@ export function getBranchesForDomain(domain: string): string[] {
 export function getRoadmap(domain: string, branch: string): DomainRoadmap | null {
   const bank = BANKS[domain];
   if (!bank || !branch) return null;
-  const stages: RoadmapStage[] = [
-    buildStage("Basics", `${branch} Foundations`, fill(bank.basics, branch), branch),
-    buildStage("Beginner", `Core ${branch} Skills`, fill(bank.beginner, branch), branch),
-    buildStage("Intermediate", `Building Real ${branch} Work`, fill(bank.intermediate, branch), branch),
-    buildStage("Advanced", `Professional ${branch}`, fill(bank.advanced, branch), branch),
-  ];
-  stages.forEach((stage, index) => {
-    const next = stages[index + 1];
-    stage.nextStep = next
-      ? `Next: ${next.level} — ${next.title}`
-      : `Pick a specialization in ${branch} and keep building your portfolio.`;
-  });
-  return { domain, branch, stages };
+  return {
+    domain,
+    branch,
+    stages: [
+      { level: "Foundations", title: `Getting Started with ${branch}`, topics: toTopics(fill(bank.basics, branch), "Foundations") },
+      { level: "Core Concepts", title: `Core ${branch} Skills`, topics: toTopics(fill(bank.beginner, branch), "Core Concepts") },
+      { level: "Advanced Concepts", title: `Building Real ${branch} Work`, topics: toTopics(fill(bank.intermediate, branch), "Advanced Concepts") },
+      { level: "Practical Projects", title: `Real-World ${branch} Projects`, topics: toTopics(fill(bank.advanced, branch), "Practical Projects") },
+    ],
+  };
 }
