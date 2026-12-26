@@ -1,5 +1,5 @@
 -- AURA7F restored public site
--- Apply AFTER 20261222175550_init.sql and 20261222185404_public_read_access.sql
+-- Apply AFTER 01_init.sql and 02_public_read_access.sql
 -- Run this in Supabase Dashboard -> SQL Editor (or `supabase db push`).
 --
 -- IMPORTANT: replace the captain email below if CAPTAIN_EMAIL in .env changes.

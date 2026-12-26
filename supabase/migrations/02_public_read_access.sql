@@ -1,5 +1,5 @@
 -- Public read access for the Clan Events page (publishable/anon key).
--- Apply this after 20261222175550_init.sql.
+-- Apply this after 01_init.sql.
 
 grant select on public.clan_events to anon, authenticated;
 grant select on public.event_participations to anon, authenticated;

@@ -1,7 +1,7 @@
 -- Logged-in member dashboard: owner-scoped access to projects / tasks / certificates.
--- Apply AFTER 20261222175550_init.sql, 20261222185404_public_read_access.sql,
--- 20261223000000_restore_public_site.sql and 20261223010000_auth_signup_access.sql.
--- Clan event EDITING stays captain-only (policy in 20261223000000...sql).
+-- Apply AFTER 01_init.sql, 02_public_read_access.sql,
+-- 03_restore_public_site.sql and 04_auth_signup_access.sql.
+-- Clan event EDITING stays captain-only (policy in 03_restore_public_site.sql).
 -- Ownership = public.users row whose email matches the Supabase Auth user's email.
 
 grant select, insert, update, delete on public.projects to authenticated;
