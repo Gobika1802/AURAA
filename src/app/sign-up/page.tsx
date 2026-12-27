@@ -4,8 +4,6 @@ import { SignUpForm } from "./sign-up-form";
 export const metadata: Metadata = { title: "Create account" };
 
 export default function SignUpPage() {
-  const captainEmail = process.env.CAPTAIN_EMAIL || "";
-
   return (
     <main className="container-shell py-14 sm:py-20">
       <div className="mx-auto max-w-md">
@@ -15,7 +13,7 @@ export default function SignUpPage() {
           Anyone can create an account and login. Only Captain Basher can edit clan events.
         </p>
         <div className="mt-8">
-          <SignUpForm captainEmail={captainEmail} />
+          <SignUpForm />
         </div>
       </div>
     </main>

@@ -54,16 +54,34 @@ export default function AdminPage() {
     load();
   }, [load]);
 
-  async function setApplicationStatus(id: string, status: string) {
+  async function setApplicationStatus(app: Application, status: string) {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
-    const { error } = await supabase.from("applications").update({ status }).eq("id", id);
-    setState(
-      error
-        ? { ok: false, message: "Could not update application. Apply the Supabase migration for captain write access." }
-        : { ok: true, message: `Application marked ${status.toLowerCase()}.` },
-    );
-    if (!error) load();
+    const { error } = await supabase.from("applications").update({ status }).eq("id", app.id);
+    if (error) {
+      setState({ ok: false, message: "Could not update application. Apply the Supabase migration for captain write access." });
+      return;
+    }
+    // Approving a join application makes the applicant a core clan member:
+    // if they already have an account, promote it to BASHER right away
+    // (they keep Guest if they sign up later — promote then on /admin/users).
+    if (status === "APPROVED") {
+      const { data: promoted } = await supabase
+        .from("users")
+        .update({ role: "BASHER" })
+        .eq("email", app.email.trim().toLowerCase())
+        .select("id");
+      const didPromote = Boolean(promoted && promoted.length > 0);
+      setState({
+        ok: true,
+        message: didPromote
+          ? `Application approved — ${app.display_name}'s account is now a Basher.`
+          : `Application approved. No account with that email yet — when they sign up (Guest), promote them on Users & Roles.`,
+      });
+    } else {
+      setState({ ok: true, message: `Application marked ${status.toLowerCase()}.` });
+    }
+    load();
   }
 
   async function setMessageStatus(id: string, status: string) {
@@ -87,9 +105,13 @@ export default function AdminPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-4xl font-bold text-white">Admin</h1>
-          <p className="mt-3 text-muted">Manage clan events, join applications, and contact messages.</p>
+          <p className="mt-3 text-muted">Manage clan events, festivals, join applications, and contact messages.</p>
         </div>
-        <Link href="/admin/events" className="btn btn-primary">Manage events</Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/admin/users" className="btn btn-secondary">Users &amp; Roles</Link>
+          <Link href="/admin/festivals" className="btn btn-secondary">Manage festivals</Link>
+          <Link href="/admin/events" className="btn btn-primary">Manage events</Link>
+        </div>
       </div>
 
       <div className="mt-8">
@@ -128,9 +150,9 @@ export default function AdminPage() {
                   <p className="mt-1 text-sm text-muted leading-6">{app.why_join}</p>
                   {app.availability && <p className="mt-1 text-sm text-muted">Availability: {app.availability}</p>}
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" className="btn btn-primary !py-1.5 text-xs" onClick={() => setApplicationStatus(app.id, "APPROVED")}>Approve</button>
-                    <button type="button" className="btn btn-danger !py-1.5 text-xs" onClick={() => setApplicationStatus(app.id, "REJECTED")}>Reject</button>
-                    <button type="button" className="btn btn-ghost !py-1.5 text-xs" onClick={() => setApplicationStatus(app.id, "PENDING")}>Pending</button>
+                    <button type="button" className="btn btn-primary !py-1.5 text-xs" onClick={() => setApplicationStatus(app, "APPROVED")}>Approve → Basher</button>
+                    <button type="button" className="btn btn-danger !py-1.5 text-xs" onClick={() => setApplicationStatus(app, "REJECTED")}>Reject</button>
+                    <button type="button" className="btn btn-ghost !py-1.5 text-xs" onClick={() => setApplicationStatus(app, "PENDING")}>Pending</button>
                   </div>
                 </div>
               ))

@@ -68,9 +68,15 @@ create policy applications_public_insert
   on public.applications for insert to anon, authenticated
   with check (true);
 
+-- NOTE: Postgres allows ONE command per policy (FOR SELECT, UPDATE is a
+-- syntax error), so SELECT and UPDATE are separate permissive policies.
 drop policy if exists applications_captain_update on public.applications;
+drop policy if exists applications_captain_read on public.applications;
+create policy applications_captain_read
+  on public.applications for select to authenticated
+  using (lower(auth.jwt() ->> 'email') = lower('ggobikak@gmail.com'));
 create policy applications_captain_update
-  on public.applications for select, update to authenticated
+  on public.applications for update to authenticated
   using (lower(auth.jwt() ->> 'email') = lower('ggobikak@gmail.com'))
   with check (lower(auth.jwt() ->> 'email') = lower('ggobikak@gmail.com'));
 
@@ -80,8 +86,12 @@ create policy contact_public_insert
   with check (true);
 
 drop policy if exists contact_captain_update on public.contact_messages;
+drop policy if exists contact_captain_read on public.contact_messages;
+create policy contact_captain_read
+  on public.contact_messages for select to authenticated
+  using (lower(auth.jwt() ->> 'email') = lower('ggobikak@gmail.com'));
 create policy contact_captain_update
-  on public.contact_messages for select, update to authenticated
+  on public.contact_messages for update to authenticated
   using (lower(auth.jwt() ->> 'email') = lower('ggobikak@gmail.com'))
   with check (lower(auth.jwt() ->> 'email') = lower('ggobikak@gmail.com'));
 

@@ -60,18 +60,18 @@ export const STATIC_MEMBERS: StaticMember[] = [
   {
     handle: "nova",
     displayName: "Nova",
-    role: "MEMBER",
-    title: "Member",
+    role: "BASHER",
+    title: "Basher",
     favoriteGame: "Valorant",
-    bio: "AURA7F member.",
+    bio: "AURA7F Basher (core clan member).",
   },
   {
     handle: "razekit",
     displayName: "RazeKit",
-    role: "MEMBER",
-    title: "Member",
+    role: "BASHER",
+    title: "Basher",
     favoriteGame: "Apex Legends",
-    bio: "AURA7F member.",
+    bio: "AURA7F Basher (core clan member).",
   },
 ];
 

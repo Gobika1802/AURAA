@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getSupabaseClient } from "@/lib/supabase";
 import { STATIC_EVENTS } from "@/lib/site-data";
+import { EventRegister } from "@/components/event-register";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Clan Events" };
@@ -72,6 +73,9 @@ export default async function PublicClanEventsPage() {
     }
   }
 
+  // Registration only works for real DB events (static fallback ids can't join).
+  const dbBacked = events.length > 0;
+
   // Pre-database-connect fallback content, shown until the captain posts real events.
   if (events.length === 0) {
     events = STATIC_EVENTS.map((e) => ({
@@ -92,6 +96,7 @@ export default async function PublicClanEventsPage() {
         <h1 className="font-display text-4xl font-bold text-white sm:text-5xl">Clan Events</h1>
         <p className="mt-4 text-lg leading-8 text-[#cbd5e1]">
           See what the clan is working on. Events and member participation are listed here.
+          Bashers, partner-clan Members, and the Captain can register below; Guests can browse and apply to join.
         </p>
       </div>
 
@@ -156,6 +161,8 @@ export default async function PublicClanEventsPage() {
                     </div>
                   )}
                 </div>
+
+                {dbBacked && <EventRegister eventId={event.id} />}
               </div>
             );
           })

@@ -1,11 +1,55 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+// The four roles on public.users.role (migrations 13+14):
+//   CAPTAIN  clan captain — all access, manages events/users/applications.
+//   BASHER   core AURA7F clan member — personal dashboard, on /members,
+//            can register for events.
+//   MEMBER   partner/external clan member — login + event registration only.
+//   GUEST    default at sign-up — private personal workspace only.
+export type UserRole = "CAPTAIN" | "BASHER" | "MEMBER" | "GUEST";
+
+export const ALL_ROLES: UserRole[] = ["CAPTAIN", "BASHER", "MEMBER", "GUEST"];
+
+export const ROLE_LABELS: Record<UserRole, string> = {
+  CAPTAIN: "Captain",
+  BASHER: "Basher",
+  MEMBER: "Member",
+  GUEST: "Guest",
+};
+
+export const ROLE_DESCRIPTIONS: Record<UserRole, string> = {
+  CAPTAIN: "Clan captain — full access: events, festivals, applications, and user roles.",
+  BASHER: "Core AURA7F clan member — dashboard (projects, tasks, roadmap), listed on the members page, can register for events.",
+  MEMBER: "Partner-clan member — can login and register for clan events. No personal dashboard.",
+  GUEST: "Guest — private personal workspace (own projects, tasks, roadmap). Not listed as a clan member and cannot register for events yet.",
+};
+
+/** Roles shown on the public /members roster (core clan only). */
+export function isClanRosterRole(role: string | null | undefined): boolean {
+  return role === "CAPTAIN" || role === "BASHER";
+}
+
+/** Personal dashboard (projects/tasks/certificates/roadmap). MEMBER excluded. */
+export function hasDashboardAccess(role: string | null | undefined): boolean {
+  return role === "CAPTAIN" || role === "BASHER" || role === "GUEST";
+}
+
+/** May register for events (own event_participations row). GUEST excluded. */
+export function canRegisterForEvents(role: string | null | undefined): boolean {
+  return role === "CAPTAIN" || role === "BASHER" || role === "MEMBER";
+}
+
+export function isCaptainRole(role: string | null | undefined): boolean {
+  return role === "CAPTAIN";
+}
+
 export type Profile = {
   id: string;
   email: string;
   display_name: string;
   handle: string;
-  role: string;
+  role: UserRole;
+  origin_clan: string;
   bio: string;
   avatar_url: string;
   clan_achievements: string;
@@ -41,12 +85,35 @@ export async function fetchProfileByEmail(
   return (data as Profile) || null;
 }
 
+// Captain is decided by the DB only: public.users.role === "CAPTAIN".
+// There is no captain env/config anywhere — grant or revoke roles in the
+// database / /admin/users page (see migrations 12-14).
+export async function isCaptainByEmail(
+  supabase: SupabaseClient,
+  email: string | null | undefined,
+): Promise<boolean> {
+  if (!email) return false;
+  const profile = await fetchProfileByEmail(supabase, email);
+  return profile?.role === "CAPTAIN";
+}
+
+export async function fetchRoleByEmail(
+  supabase: SupabaseClient,
+  email: string | null | undefined,
+): Promise<UserRole | null> {
+  if (!email) return null;
+  const profile = await fetchProfileByEmail(supabase, email);
+  return (profile?.role as UserRole | undefined) ?? null;
+}
+
 // Ensure a public.users row exists for the logged-in auth user.
 // Existing accounts made before this existed get a row on first dashboard visit.
+// New rows are always GUEST; the Captain promotes to MEMBER/BASHER/CAPTAIN
+// in the DB or on /admin/users (the guard trigger in migration 14 also
+// forces GUEST on API inserts, so this cannot be bypassed at sign-up).
 export async function ensureProfile(
   supabase: SupabaseClient,
   authUser: { email?: string; user_metadata?: Record<string, unknown> },
-  captainEmail: string,
 ): Promise<Profile | null> {
   const email = (authUser.email || "").toLowerCase();
   if (!email) return null;
@@ -56,7 +123,6 @@ export async function ensureProfile(
 
   const displayName =
     String(authUser.user_metadata?.display_name || "").trim() || email.split("@")[0] || "Member";
-  const isCaptain = captainEmail && email === captainEmail.toLowerCase();
   const base = makeHandleBase(displayName);
 
   for (let attempt = 0; attempt < 4; attempt++) {
@@ -65,7 +131,7 @@ export async function ensureProfile(
       email,
       display_name: displayName,
       handle,
-      role: isCaptain ? "CAPTAIN" : "MEMBER",
+      role: "GUEST",
       password_hash: "supabase-auth",
     });
     if (!error) break;

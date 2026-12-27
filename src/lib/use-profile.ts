@@ -14,7 +14,7 @@ export type MyProfileState = {
   reload: () => Promise<void>;
 };
 
-export function useMyProfile(captainEmail = ""): MyProfileState {
+export function useMyProfile(): MyProfileState {
   const [supabase] = useState(() => getSupabaseBrowserClient());
   const [email, setEmail] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -26,10 +26,10 @@ export function useMyProfile(captainEmail = ""): MyProfileState {
     const user = data.session?.user;
     if (!user?.email) return;
     setEmail(user.email);
-    const row = await ensureProfile(supabase, user, captainEmail);
+    const row = await ensureProfile(supabase, user);
     setProfile(row);
     setLoading(false);
-  }, [supabase, captainEmail]);
+  }, [supabase]);
 
   useEffect(() => {
     reload();

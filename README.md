@@ -25,15 +25,27 @@ when the database has no rows yet — this is the pre-database-connect content.
 
 1. Install: `npm install`
 2. Copy env: `Copy-Item .env.example .env`, then fill in values.
-3. Supabase migrations, in order, via SQL Editor or `supabase db push`:
-   - `supabase/migrations/20261222175550_init.sql`
-   - `supabase/migrations/20261222185404_public_read_access.sql`
-   - `supabase/migrations/20261223000000_restore_public_site.sql`
-     (adds `applications` + `contact_messages`, captain-only write policies for events.
-     If the captain email in `.env` changes, update the email in this SQL too.)
-4. Create the captain in Supabase Dashboard → Authentication → Users
-   (same email/password as `CAPTAIN_EMAIL` / `CAPTAIN_PASSWORD` in `.env`),
-   and make sure a matching row exists in `public.users` with `role = 'CAPTAIN'`.
+3. Supabase migrations, in order, via SQL Editor or `supabase db push`
+   (the numbered files in `supabase/migrations/`, `01` → `14`).
+   Migration `12_captain_role_based_access.sql` makes captaincy DB-role-based;
+   migrations `13_add_basher_guest_role_values.sql` + `14_four_roles_basher_member_guest.sql`
+   add the four roles (step 4). Run 13 on its own first — Postgres forbids using a
+   new enum value in the same transaction that adds it (55P04).
+4. Roles live in `public.users.role` (migrations 13+14). There is no role env config:
+   - `CAPTAIN` — all access: creates/deletes events, festivals, applications,
+     contact messages, and manages user roles on `/admin/users`.
+   - `BASHER` — core AURA7F clan member: personal dashboard (projects, tasks,
+     certificates, roadmap), listed on `/members`, can register for events.
+   - `MEMBER` — partner/external clan member: login + event registration only,
+     no dashboard, not on `/members` (`origin_clan` stores their home clan).
+   - `GUEST` — default for every new sign-up: private personal workspace only,
+     no event registration, not on `/members`.
+   Create the captain in Supabase Dashboard → Authentication → Users with a
+   matching `public.users` row, `role = 'CAPTAIN'` (migration 12 bootstraps the
+   existing captain). Afterwards grant/revoke any role on `/admin/users` or by
+   updating that column. Non-captains cannot change their own role (guard
+   trigger in migration 14). Approving a `/join` application also promotes a
+   matching account to `BASHER`.
 5. Run: `npm run dev` → http://localhost:3000
 
 ## Scripts

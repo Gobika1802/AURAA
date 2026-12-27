@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useMyProfile } from "@/lib/use-profile";
 import { Field, TextareaField, FormMessage, formatDate, type ClientFormState } from "@/components/ui";
+import { ROLE_DESCRIPTIONS, ROLE_LABELS } from "@/lib/dashboard-data";
 
 type ProjectRow = { id: string; title: string; description: string; link: string; completion_date: string | null };
 type ParticipationRow = {
@@ -64,6 +65,7 @@ export default function ProfilePage() {
         streak_kind: streakKind,
         league,
         league_tier: leagueTier,
+        ...(profile.role === "MEMBER" ? { origin_clan: String(fd.get("originClan") || "").trim() } : {}),
         league_updated_at: league || leagueTier || streak > 0 || streakKind ? new Date().toISOString() : null,
       })
       .eq("id", profile.id)
@@ -116,8 +118,12 @@ export default function ProfilePage() {
                 <p className="text-sm text-muted">@{profile.handle}</p>
                 <p className="text-sm text-muted">{profile.email}</p>
               </div>
-              <span className="badge badge-accent ml-auto">{profile.role}</span>
+              <span className="badge badge-accent ml-auto">{ROLE_LABELS[profile.role] ?? profile.role}</span>
             </div>
+            <p className="mt-3 text-sm leading-6 text-muted">
+              {ROLE_DESCRIPTIONS[profile.role] ?? ""}
+              {profile.role === "MEMBER" && profile.origin_clan ? ` Home clan: ${profile.origin_clan}.` : ""}
+            </p>
 
             {profile.bio && <p className="mt-5 whitespace-pre-wrap text-sm leading-7 text-[#dbe4f0]">{profile.bio}</p>}
 
@@ -177,6 +183,7 @@ export default function ProfilePage() {
             </div>
           </section>
 
+          {profile.role !== "MEMBER" && (
           <section className="panel p-6">
             <div className="flex items-center justify-between gap-4">
               <h2 className="font-display text-2xl font-bold text-white">Your projects</h2>
@@ -198,10 +205,11 @@ export default function ProfilePage() {
               )}
             </div>
           </section>
+          )}
 
           <section className="panel p-6">
             <h2 className="font-display text-2xl font-bold text-white">Event contributions</h2>
-            <p className="mt-2 text-sm text-muted">Work you completed for clan events (recorded by the captain).</p>
+            <p className="mt-2 text-sm text-muted">Events you registered for and the work you submitted for them. <Link href="/events" className="text-accent hover:underline">Manage registrations</Link></p>
             <div className="mt-5 space-y-3">
               {participations.length === 0 ? (
                 <p className="text-sm text-muted">No event contributions recorded yet.</p>
@@ -235,6 +243,9 @@ export default function ProfilePage() {
             <Field label="Discord username" name="discordUsername" defaultValue={profile.discord_username} placeholder="e.g. @yourname" />
             <Field label="Duolingo username" name="duolingoUsername" defaultValue={profile.duolingo_username} placeholder="Your Duolingo name" />
           </div>
+          {profile.role === "MEMBER" && (
+            <Field label="Home clan" name="originClan" defaultValue={profile.origin_clan ?? ""} placeholder="Your partner clan's name" hint="Shown with your event registrations so the Captain knows which clan you're from." />
+          )}
           <div className="border-t border-line pt-5">
             <p className="mb-1 text-sm font-semibold text-white">Streak &amp; league</p>
             <p className="mb-4 text-sm text-muted">Shown on your profile when valid source data is available.</p>

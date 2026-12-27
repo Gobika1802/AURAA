@@ -6,16 +6,19 @@ import { STATIC_MEMBERS } from "@/lib/site-data";
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Members" };
 
-type DbMember = { display_name: string; handle: string };
+type DbMember = { display_name: string; handle: string; role: string | null };
 
 export default async function MembersPage() {
   const supabase = getSupabaseClient();
   let dbMembers: DbMember[] = [];
 
+  // Roster = core clan only (migrations 13+14 roles): CAPTAIN + BASHER.
+  // MEMBER (partner clan) and GUEST accounts exist but are not listed here.
   if (supabase) {
     const { data, error } = await supabase
       .from("users")
-      .select("display_name, handle")
+      .select("display_name, handle, role")
+      .in("role", ["CAPTAIN", "BASHER"])
       .order("display_name", { ascending: true });
     if (!error && data) dbMembers = data as DbMember[];
   }
@@ -23,14 +26,17 @@ export default async function MembersPage() {
   // Before-database-connect roster is the fallback; DB members win when present.
   const members =
     dbMembers.length > 0
-      ? dbMembers.map((m) => ({
-          handle: m.handle,
-          displayName: m.display_name,
-          role: m.handle === "basher" ? "CAPTAIN" : "MEMBER",
-          title: m.handle === "basher" ? "Clan Captain" : "Member",
-          favoriteGame: "",
-          bio: "",
-        }))
+      ? dbMembers.map((m) => {
+          const role = m.role ?? "BASHER";
+          return {
+            handle: m.handle,
+            displayName: m.display_name,
+            role,
+            title: role === "CAPTAIN" ? "Clan Captain" : "Basher",
+            favoriteGame: "",
+            bio: "",
+          };
+        })
       : STATIC_MEMBERS;
 
   return (
@@ -38,7 +44,9 @@ export default async function MembersPage() {
       <div className="max-w-3xl">
         <p className="section-kicker">AURA7F Clan</p>
         <h1 className="font-display text-4xl font-bold text-white sm:text-5xl">Members</h1>
-        <p className="mt-4 text-lg leading-8 text-[#cbd5e1]">The people behind AURA7F.</p>
+        <p className="mt-4 text-lg leading-8 text-[#cbd5e1]">
+          The Captain and Bashers behind AURA7F. Partner-clan Members join our events but aren&apos;t part of this roster.
+        </p>
       </div>
 
       <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

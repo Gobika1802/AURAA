@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Navbar } from "@/components/navbar";
 import { Footer } from "@/components/footer";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
-import { ensureProfile, fetchProfileByEmail } from "@/lib/dashboard-data";
+import { ensureProfile, fetchProfileByEmail, hasDashboardAccess, type UserRole } from "@/lib/dashboard-data";
 
-// Captain email comes from server env (.env CAPTAIN_EMAIL) via the root layout.
-export const CaptainEmailContext = createContext("");
+// Roles are decided by the DB alone: public.users.role (CAPTAIN / BASHER /
+// MEMBER / GUEST, loaded with the profile below). No env/config is involved.
+// MEMBER (partner clan) gets an events-focused sidebar; everyone else the
+// personal-workspace dashboard. Admin links are Captain-only.
 
 const PUBLIC_ITEMS = [
   { href: "/", label: "Home", icon: "M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" },
@@ -26,18 +28,25 @@ const DASHBOARD_ITEMS = [
   { href: "/dashboard/roadmap", label: "Roadmap", icon: "M13 3a9 9 0 1 0 9 9M13 3v9l6-6M13 12l-6 6" },
 ];
 
+// MEMBER (partner clan): event registration only — no personal workspace.
+const MEMBER_ITEMS = [
+  DASHBOARD_ITEMS[0],
+  DASHBOARD_ITEMS[1],
+  { href: "/events", label: "Clan Events", icon: "M8 2v3M16 2v3M3 9h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" },
+];
+
 const AUTH_PAGES = ["/login", "/sign-up", "/reset-password"];
 
-export function AppChrome({ captainEmail = "", children }: { captainEmail?: string; children: ReactNode }) {
+export function AppChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const [checked, setChecked] = useState(false);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [handle, setHandle] = useState("");
+  const [role, setRole] = useState<UserRole | null>(null);
+  const isCaptain = role === "CAPTAIN";
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  const isCaptain = Boolean(captainEmail && email && email.toLowerCase() === captainEmail.toLowerCase());
   const isAuthPage = AUTH_PAGES.some((p) => pathname === p);
   const isDashboard = pathname.startsWith("/dashboard");
   const isAdmin = pathname.startsWith("/admin");
@@ -59,13 +68,15 @@ export function AppChrome({ captainEmail = "", children }: { captainEmail?: stri
       if (!nextEmail) {
         setDisplayName("");
         setHandle("");
+        setRole(null);
         return;
       }
       // Best effort: make sure the logged-in user has a public profile row.
-      const row = user ? await ensureProfile(supabase!, user, captainEmail) : await fetchProfileByEmail(supabase!, nextEmail);
+      const row = user ? await ensureProfile(supabase!, user) : await fetchProfileByEmail(supabase!, nextEmail);
       if (cancelled) return;
       setDisplayName(row?.display_name || nextEmail.split("@")[0]);
       setHandle(row?.handle || "");
+      setRole(row?.role ?? null);
     }
 
     supabase.auth.getSession().then(({ data }) => {
@@ -82,7 +93,7 @@ export function AppChrome({ captainEmail = "", children }: { captainEmail?: stri
       cancelled = true;
       listener.subscription.unsubscribe();
     };
-  }, [captainEmail]);
+  }, []);
 
   // Dashboard requires login.
   useEffect(() => {
@@ -100,11 +111,7 @@ export function AppChrome({ captainEmail = "", children }: { captainEmail?: stri
 
   // While checking the session, render no chrome (avoids a top-nav flash after login).
   if (!checked) {
-    return (
-      <CaptainEmailContext.Provider value={captainEmail}>
-        <div className="flex-1">{children}</div>
-      </CaptainEmailContext.Provider>
-    );
+    return <div className="flex-1">{children}</div>;
   }
 
   // Logged out, on auth pages, or on the home page: classic top navbar + footer (no side nav on home).
@@ -112,7 +119,7 @@ export function AppChrome({ captainEmail = "", children }: { captainEmail?: stri
   if (!email || isAuthPage || isHome) {
     return (
       <>
-        <Navbar captainEmail={captainEmail} />
+        <Navbar isCaptain={isCaptain} />
         <div className="flex-1">{children}</div>
         <Footer />
       </>
@@ -165,7 +172,7 @@ export function AppChrome({ captainEmail = "", children }: { captainEmail?: stri
 
         <p className="px-3 pb-2 pt-5 text-[0.68rem] font-bold uppercase tracking-[0.16em] text-muted">My Dashboard</p>
         <div className="flex flex-col gap-1">
-          {DASHBOARD_ITEMS.map((item) => {
+          {(role && !hasDashboardAccess(role) ? MEMBER_ITEMS : DASHBOARD_ITEMS).map((item) => {
             const active = item.href === "/dashboard" ? pathname === "/dashboard" : pathname === item.href || pathname.startsWith(item.href + "/");
             return (
               <Link
@@ -186,20 +193,50 @@ export function AppChrome({ captainEmail = "", children }: { captainEmail?: stri
             );
           })}
           {isCaptain && (
-            <Link
-              href="/admin"
-              onClick={() => setMobileOpen(false)}
-              className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition-colors ${
-                pathname.startsWith("/admin")
-                  ? "border border-accent/20 bg-accent/10 text-accent"
-                  : "border border-transparent text-[#cfd8e6] hover:bg-white/[0.04] hover:text-white"
-              }`}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="shrink-0">
-                <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <span>Admin (Captain)</span>
-            </Link>
+            <>
+              <Link
+                href="/admin"
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition-colors ${
+                  pathname.startsWith("/admin")
+                    ? "border border-accent/20 bg-accent/10 text-accent"
+                    : "border border-transparent text-[#cfd8e6] hover:bg-white/[0.04] hover:text-white"
+                }`}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="shrink-0">
+                  <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Admin (Captain)</span>
+              </Link>
+              <Link
+                href="/admin/festivals"
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition-colors ${
+                  pathname.startsWith("/admin/festivals")
+                    ? "border border-accent/20 bg-accent/10 text-accent"
+                    : "border border-transparent text-[#cfd8e6] hover:bg-white/[0.04] hover:text-white"
+                }`}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="shrink-0">
+                  <path d="M8 2v3M16 2v3M3 9h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Festivals (Captain)</span>
+              </Link>
+              <Link
+                href="/admin/users"
+                onClick={() => setMobileOpen(false)}
+                className={`flex items-center gap-3 rounded-xl px-3 py-3 text-sm font-semibold transition-colors ${
+                  pathname.startsWith("/admin/users")
+                    ? "border border-accent/20 bg-accent/10 text-accent"
+                    : "border border-transparent text-[#cfd8e6] hover:bg-white/[0.04] hover:text-white"
+                }`}
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="shrink-0">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Users &amp; Roles (Captain)</span>
+              </Link>
+            </>
           )}
         </div>
       </nav>
@@ -218,8 +255,7 @@ export function AppChrome({ captainEmail = "", children }: { captainEmail?: stri
   return (
     <>
       {/* No top navbar inside the dashboard or admin — side nav only there. */}
-      <CaptainEmailContext.Provider value={captainEmail}>
-      {!hideTopNav && <Navbar captainEmail={captainEmail} />}
+      {!hideTopNav && <Navbar isCaptain={isCaptain} />}
       <div className="flex flex-1 w-full flex-col lg:flex-row">
       {/* Mobile: slim bar with menu button that opens the side nav (sticks under the top navbar when present) */}
       <div className={`sticky ${hideTopNav ? "top-0" : "top-[72px]"} z-30 flex items-center justify-between border-b border-line bg-[#0f1419]/95 px-4 py-3 backdrop-blur lg:hidden`}>
@@ -269,7 +305,6 @@ export function AppChrome({ captainEmail = "", children }: { captainEmail?: stri
       </div>
       </div>
       <Footer />
-      </CaptainEmailContext.Provider>
     </>
   );
 }

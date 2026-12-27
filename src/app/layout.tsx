@@ -28,12 +28,11 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const captainEmail = process.env.CAPTAIN_EMAIL || "";
   return (
     <html lang="en">
       <body className={`${display.variable} ${body.variable} antialiased`}>
         <div className="page-wrap min-h-screen flex flex-col">
-          <AppChrome captainEmail={captainEmail}>{children}</AppChrome>
+          <AppChrome>{children}</AppChrome>
         </div>
       </body>
     </html>

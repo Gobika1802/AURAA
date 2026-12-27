@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getSupabaseClient } from "@/lib/supabase";
 import { STATIC_MEMBERS } from "@/lib/site-data";
 import { BackLink } from "@/components/ui";
+import { ROLE_LABELS, isClanRosterRole, type UserRole } from "@/lib/dashboard-data";
 
 export async function generateMetadata({ params }: { params: Promise<{ handle: string }> }): Promise<Metadata> {
   const { handle } = await params;
@@ -15,21 +16,26 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
   const { handle } = await params;
 
   const supabase = getSupabaseClient();
-  let dbMember: { display_name: string; handle: string } | null = null;
+  let dbMember: { display_name: string; handle: string; role: string | null } | null = null;
   if (supabase) {
     const { data } = await supabase
       .from("users")
-      .select("display_name, handle")
+      .select("display_name, handle, role")
       .eq("handle", handle)
       .maybeSingle();
     dbMember = data;
   }
 
+  // Only the core-clan roster (CAPTAIN/BASHER) has a public member page.
+  // MEMBER (partner clan) and GUEST accounts 404 here by design (migration 14).
+  if (dbMember && !isClanRosterRole(dbMember.role)) notFound();
+
   const staticMember = STATIC_MEMBERS.find((m) => m.handle === handle);
   if (!dbMember && !staticMember) notFound();
 
   const displayName = dbMember?.display_name ?? staticMember?.displayName ?? handle;
-  const isCaptain = handle === "basher" || staticMember?.role === "CAPTAIN";
+  const role: UserRole = ((dbMember ? dbMember.role : staticMember?.role) ?? "BASHER") as UserRole;
+  const isCaptain = role === "CAPTAIN";
 
   return (
     <main className="container-shell py-12 sm:py-16">
@@ -45,8 +51,9 @@ export default async function MemberProfilePage({ params }: { params: Promise<{ 
               <p className="text-muted">@{handle}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <span className={`badge ${isCaptain ? "badge-accent" : "badge-muted"}`}>
-                  {isCaptain ? "CAPTAIN" : "MEMBER"}
+                  {ROLE_LABELS[role] ?? role}
                 </span>
+                <span className="badge badge-muted">{isCaptain ? "Clan Captain" : "Basher"}</span>
                 {staticMember?.favoriteGame && <span className="badge badge-muted">{staticMember.favoriteGame}</span>}
               </div>
             </div>

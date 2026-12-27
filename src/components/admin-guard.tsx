@@ -3,8 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { isCaptainByEmail } from "@/lib/dashboard-data";
 
-export function AdminGuard({ captainEmail, children }: { captainEmail: string; children: ReactNode }) {
+// Captain-only gate for /admin/*. "Captain" comes from the DB alone:
+// the signed-in user's public.users row must have role = "CAPTAIN".
+// No env/config is involved.
+export function AdminGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [allowed, setAllowed] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -25,8 +29,10 @@ export function AdminGuard({ captainEmail, children }: { captainEmail: string; c
         router.replace("/login");
         return;
       }
-      // Logged in but not Captain Basher: keep the normal login, just no admin access.
-      if (captainEmail && email !== captainEmail.toLowerCase()) {
+      // Logged in but not a captain (users.role !== "CAPTAIN" in DB):
+      // keep the normal login, just no admin access.
+      if (!(await isCaptainByEmail(supabase, email))) {
+        if (cancelled) return;
         router.replace("/dashboard");
         return;
       }
@@ -42,7 +48,7 @@ export function AdminGuard({ captainEmail, children }: { captainEmail: string; c
       cancelled = true;
       listener.subscription.unsubscribe();
     };
-  }, [captainEmail, router]);
+  }, [router]);
 
   if (!allowed) {
     return (

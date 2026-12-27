@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
+import { isCaptainByEmail } from "@/lib/dashboard-data";
 import { Field, FormMessage, type ClientFormState } from "@/components/ui";
 
 function GoogleIcon() {
@@ -51,7 +52,7 @@ function GitHubIcon() {
   );
 }
 
-export function LoginForm({ captainEmail }: { captainEmail: string }) {
+export function LoginForm() {
   const router = useRouter();
   const [state, setState] = useState<ClientFormState>({ ok: false, message: "" });
   const [pending, setPending] = useState(false);
@@ -168,13 +169,11 @@ export function LoginForm({ captainEmail }: { captainEmail: string }) {
       return;
     }
 
-    // Anyone can login. Only Captain Basher gets /admin (event editing);
-    // everyone else goes to their dashboard.
+    // Anyone can login. Captains (users.role = "CAPTAIN" in the DB) land
+    // on /admin; everyone else goes to their dashboard.
+    const captain = await isCaptainByEmail(supabase, data.user.email);
     setPending(false);
-    const isCaptain = Boolean(
-      captainEmail && data.user.email?.toLowerCase() === captainEmail.toLowerCase(),
-    );
-    router.push(isCaptain ? "/admin" : "/dashboard");
+    router.push(captain ? "/admin" : "/dashboard");
     router.refresh();
   }
 

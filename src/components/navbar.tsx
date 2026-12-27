@@ -11,7 +11,7 @@ const navLinks = [
   { href: "/about", label: "About" },
 ];
 
-export function Navbar({ captainEmail = "" }: { captainEmail?: string }) {
+export function Navbar({ isCaptain = false }: { isCaptain?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -29,7 +29,6 @@ export function Navbar({ captainEmail = "" }: { captainEmail?: string }) {
     return () => listener.subscription.unsubscribe();
   }, []);
 
-  const isCaptain = Boolean(captainEmail && sessionEmail && sessionEmail === captainEmail.toLowerCase());
   const isHomePage = pathname === "/";
   
   const isActive = (href: string) => {

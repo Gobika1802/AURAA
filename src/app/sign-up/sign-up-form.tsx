@@ -16,7 +16,7 @@ function makeHandleBase(name: string) {
   return base || "member";
 }
 
-export function SignUpForm({ captainEmail }: { captainEmail: string }) {
+export function SignUpForm() {
   const router = useRouter();
   const [state, setState] = useState<ClientFormState>({ ok: false, message: "" });
   const [pending, setPending] = useState(false);
@@ -50,10 +50,11 @@ export function SignUpForm({ captainEmail }: { captainEmail: string }) {
       return;
     }
 
-    // Create the public users row (role MEMBER). Captain email keeps CAPTAIN handling at login.
+    // Create the public users row. New accounts are always GUEST (private
+    // personal workspace) — MEMBER/BASHER/CAPTAIN are granted afterwards by
+    // the Captain in the DB / /admin/users, never chosen at sign-up.
     // If email confirmation is required, there is no session yet — the row is created on first login path below.
     if (data.session && data.user) {
-      const isCaptainEmail = captainEmail && email === captainEmail.toLowerCase();
       const base = makeHandleBase(displayName);
       for (let attempt = 0; attempt < 4; attempt++) {
         const handle = attempt === 0 ? base : `${base}_${Math.floor(1000 + Math.random() * 9000)}`;
@@ -61,7 +62,7 @@ export function SignUpForm({ captainEmail }: { captainEmail: string }) {
           email,
           display_name: displayName,
           handle,
-          role: isCaptainEmail ? "CAPTAIN" : "MEMBER",
+          role: "GUEST",
           password_hash: "supabase-auth",
         });
         if (!insertError) break;
@@ -79,8 +80,7 @@ export function SignUpForm({ captainEmail }: { captainEmail: string }) {
       return;
     }
 
-    const isCaptain = Boolean(captainEmail && email === captainEmail.toLowerCase());
-    router.push(isCaptain ? "/admin" : "/dashboard");
+    router.push("/dashboard");
     router.refresh();
   }
 
@@ -93,6 +93,10 @@ export function SignUpForm({ captainEmail }: { captainEmail: string }) {
       <button type="submit" disabled={pending} className="btn btn-primary w-full">
         {pending ? "Creating account..." : "Create account"}
       </button>
+      <p className="text-center text-sm leading-6 text-muted">
+        New accounts start as <span className="font-semibold text-white">Guest</span> — your own private workspace.
+        The Captain can upgrade you to Member (partner clan, events) or Basher (core clan) later.
+      </p>
       <p className="text-center text-sm text-muted">
         Already have an account?{" "}
         <Link href="/login" className="text-accent hover:underline">Login</Link>
