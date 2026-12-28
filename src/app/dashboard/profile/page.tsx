@@ -58,6 +58,7 @@ export default function ProfilePage() {
         display_name: String(fd.get("displayName") || "").trim(),
         bio: String(fd.get("bio") || "").trim(),
         avatar_url: String(fd.get("avatarUrl") || "").trim(),
+        birthday_pic_url: String(fd.get("birthdayPicUrl") || "").trim(),
         clan_achievements: String(fd.get("clanAchievements") || "").trim(),
         discord_username: String(fd.get("discordUsername") || "").trim(),
         duolingo_username: String(fd.get("duolingoUsername") || "").trim(),
@@ -237,6 +238,7 @@ export default function ProfilePage() {
             <Field label="Display name" name="displayName" required defaultValue={profile.display_name} />
             <Field label="Avatar image URL" name="avatarUrl" defaultValue={profile.avatar_url} placeholder="https://..." />
           </div>
+          <Field label="Birthday wish picture URL" name="birthdayPicUrl" defaultValue={profile.birthday_pic_url} placeholder="https://..." hint="This image will be attached to your birthday wish post." />
           <TextareaField label="Bio" name="bio" rows={4} defaultValue={profile.bio} placeholder="A bit about you..." />
           <TextareaField label="Clan achievements" name="clanAchievements" rows={4} defaultValue={profile.clan_achievements} placeholder="Awards, milestones, contributions..." />
           <div className="grid gap-5 sm:grid-cols-2">

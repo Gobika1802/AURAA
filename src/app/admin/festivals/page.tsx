@@ -12,6 +12,7 @@ type Festival = {
   emoji: string;
   type: string;
   year: number | null;
+  pic_url: string | null;
 };
 
 /** Parse "YYYY-MM-DD" by parts (no timezone shift) and render it readably. */
@@ -61,11 +62,17 @@ export default function AdminFestivalsPage() {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
     setLoading(true);
-    const { data } = await supabase
+    let res: any = await supabase
       .from("festivals")
-      .select("id, name, festival_date, emoji, type, year")
+      .select("id, name, festival_date, emoji, type, year, pic_url")
       .order("festival_date", { ascending: true });
-    if (data) setFestivals(data as Festival[]);
+    if (res.error && /pic_url/.test(res.error.message || "")) {
+      res = await supabase
+        .from("festivals")
+        .select("id, name, festival_date, emoji, type, year")
+        .order("festival_date", { ascending: true });
+    }
+    if (res.data) setFestivals(res.data as Festival[]);
     setLoading(false);
   }, []);
 
@@ -80,6 +87,7 @@ export default function AdminFestivalsPage() {
       festival_date: dateValue,
       emoji: String(fd.get("emoji") || "").trim() || "🎉",
       type: String(fd.get("type") || "").trim(),
+      pic_url: String(fd.get("festivalPicUrl") || "").trim(),
       // Year always mirrors the date so the two never drift apart.
       year: /^\d{4}-/.test(dateValue) ? Number(dateValue.slice(0, 4)) : null,
     };
@@ -89,7 +97,12 @@ export default function AdminFestivalsPage() {
     e.preventDefault();
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
-    const { error } = await supabase.from("festivals").insert(rowFromForm(new FormData(e.currentTarget)));
+    const row = rowFromForm(new FormData(e.currentTarget));
+    let { error } = await supabase.from("festivals").insert(row);
+    if (error && /pic_url/.test(error.message || "")) {
+      const { pic_url: _drop, ...withoutPic } = row;
+      ({ error } = await supabase.from("festivals").insert(withoutPic));
+    }
     setState(
       error
         ? { ok: false, message: `Could not add festival: ${error.message}. ${WRITE_HINT}` }
@@ -106,10 +119,12 @@ export default function AdminFestivalsPage() {
     if (!editing) return;
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
-    const { error } = await supabase
-      .from("festivals")
-      .update(rowFromForm(new FormData(e.currentTarget)))
-      .eq("id", editing.id);
+    const row = rowFromForm(new FormData(e.currentTarget));
+    let { error } = await supabase.from("festivals").update(row).eq("id", editing.id);
+    if (error && /pic_url/.test(error.message || "")) {
+      const { pic_url: _drop, ...withoutPic } = row;
+      ({ error } = await supabase.from("festivals").update(withoutPic).eq("id", editing.id));
+    }
     setState(error ? { ok: false, message: `Could not update festival: ${error.message}. ${WRITE_HINT}` } : { ok: true, message: "Festival updated." });
     if (!error) {
       setEditing(null);
@@ -182,6 +197,7 @@ export default function AdminFestivalsPage() {
               <Field label="Emoji" name="emoji" placeholder="🎉" hint="Shown in the bot greeting." />
             </div>
             <Field label="Type" name="type" placeholder="hindu / muslim / christian / global" />
+            <Field label="Festival wish picture URL" name="festivalPicUrl" placeholder="https://..." hint="Attached to the festival wish post (e.g. GitHub raw image URL)." />
             <button type="submit" className="btn btn-primary">Add festival</button>
           </form>
 
@@ -228,6 +244,11 @@ export default function AdminFestivalsPage() {
                           {f.type ? ` · ${f.type}` : ""}
                           {f.year ? ` · ${f.year}` : ""}
                         </p>
+                        {f.pic_url ? (
+                          <p className="mt-1 text-xs text-muted">
+                            <a href={f.pic_url} target="_blank" rel="noreferrer noopener" className="underline">Wish picture ↗</a>
+                          </p>
+                        ) : null}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className={upcoming ? "badge badge-muted" : "badge badge-muted opacity-60"}>
@@ -245,6 +266,7 @@ export default function AdminFestivalsPage() {
                           <Field label="Emoji" name="emoji" defaultValue={f.emoji} />
                         </div>
                         <Field label="Type" name="type" defaultValue={f.type} placeholder="hindu / muslim / christian / global" />
+                        <Field label="Festival wish picture URL" name="festivalPicUrl" defaultValue={f.pic_url ?? ""} placeholder="https://..." hint="Attached to the festival wish post." />
                         <div className="flex gap-2">
                           <button type="submit" className="btn btn-primary !py-2 text-sm">Save changes</button>
                           <button type="button" className="btn btn-ghost text-sm" onClick={() => setEditing(null)}>Cancel</button>
