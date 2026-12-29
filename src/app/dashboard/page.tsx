@@ -105,7 +105,7 @@ export default function DashboardOverviewPage() {
         <div className="panel mt-6 flex flex-wrap items-center justify-between gap-4 p-5">
           <div>
             <p className="font-display text-lg font-bold text-white">Festival dates</p>
-            <p className="mt-1 text-sm text-muted">Add or edit festival dates — BeeLert greets from this table daily at 08:00 IST.</p>
+            <p className="mt-1 text-sm text-muted">Add or edit festival dates — BeeLert greets from this table daily at 06:00 IST.</p>
           </div>
           <Link href="/admin/festivals" className="btn btn-primary">Manage festivals</Link>
         </div>

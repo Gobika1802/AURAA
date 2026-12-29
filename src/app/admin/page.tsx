@@ -105,11 +105,12 @@ export default function AdminPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-4xl font-bold text-white">Admin</h1>
-          <p className="mt-3 text-muted">Manage clan events, festivals, join applications, and contact messages.</p>
+          <p className="mt-3 text-muted">Manage clan events, festivals, join applications, contact messages, and the BeeLert bot DB.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/admin/users" className="btn btn-secondary">Users &amp; Roles</Link>
           <Link href="/admin/festivals" className="btn btn-secondary">Manage festivals</Link>
+          <Link href="/admin/beelert" className="btn btn-secondary">BeeLert bot DB</Link>
           <Link href="/admin/events" className="btn btn-primary">Manage events</Link>
         </div>
       </div>

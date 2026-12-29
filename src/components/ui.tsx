@@ -31,16 +31,17 @@ type FieldProps = {
   defaultValue?: string;
   placeholder?: string;
   required?: boolean;
+  disabled?: boolean;
   hint?: string;
 };
 
-export function Field({ label, name, type = "text", defaultValue, placeholder, required, hint }: FieldProps) {
+export function Field({ label, name, type = "text", defaultValue, placeholder, required, disabled, hint }: FieldProps) {
   return (
     <div>
       <label htmlFor={name} className="label">
         {label} {required && <span className="text-accent">*</span>}
       </label>
-      <input id={name} name={name} type={type} defaultValue={defaultValue} placeholder={placeholder} required={required} className="input" />
+      <input id={name} name={name} type={type} defaultValue={defaultValue} placeholder={placeholder} required={required} disabled={disabled} className="input" />
       {hint && <p className="field-hint">{hint}</p>}
     </div>
   );

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { getSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { Field, FormMessage, type ClientFormState } from "@/components/ui";
+import { BEELERT_WRITE_HINT, formatYmd, todayIst } from "@/lib/beelert-admin";
 
 type Festival = {
   id: string;
@@ -14,25 +15,6 @@ type Festival = {
   year: number | null;
   pic_url: string | null;
 };
-
-/** Parse "YYYY-MM-DD" by parts (no timezone shift) and render it readably. */
-function formatFestivalDate(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
-  if (!m) return iso || "Date TBA";
-  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-}
-
-function todayIst(): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  const get = (t: string) => parts.find((p) => p.type === t)?.value || "";
-  return `${get("year")}-${get("month")}-${get("day")}`;
-}
 
 /** Shift a YYYY-MM-DD date one year ahead (29 Feb clamps to 28 Feb). */
 function addOneYear(iso: string): string {
@@ -47,13 +29,14 @@ function addOneYear(iso: string): string {
   return `${y}-${pad(mo)}-${pad(d)}`;
 }
 
-const WRITE_HINT =
-  "If this keeps failing, the signed-in email must be the captain email allowed by the festivals RLS policy (migration 08).";
+const WRITE_HINT = BEELERT_WRITE_HINT;
 
 export default function AdminFestivalsPage() {
   const [festivals, setFestivals] = useState<Festival[]>([]);
   const [state, setState] = useState<ClientFormState>({ ok: false, message: "" });
   const [loading, setLoading] = useState(true);
+  // Add/Edit form modal: editing=null + formOpen=true means "add new".
+  const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Festival | null>(null);
   const [rolling, setRolling] = useState(false);
   const today = todayIst();
@@ -62,23 +45,48 @@ export default function AdminFestivalsPage() {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
     setLoading(true);
-    let res: any = await supabase
+    const full = await supabase
       .from("festivals")
       .select("id, name, festival_date, emoji, type, year, pic_url")
       .order("festival_date", { ascending: true });
-    if (res.error && /pic_url/.test(res.error.message || "")) {
-      res = await supabase
-        .from("festivals")
-        .select("id, name, festival_date, emoji, type, year")
-        .order("festival_date", { ascending: true });
-    }
+    const res =
+      full.error && /pic_url/.test(full.error.message || "")
+        ? await supabase
+            .from("festivals")
+            .select("id, name, festival_date, emoji, type, year")
+            .order("festival_date", { ascending: true })
+        : full;
     if (res.data) setFestivals(res.data as Festival[]);
     setLoading(false);
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time load on mount
     load();
   }, [load]);
+
+  // Close the form modal with Escape.
+  useEffect(() => {
+    if (!formOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeForm(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [formOpen]);
+
+  function openAddForm() {
+    setEditing(null);
+    setFormOpen(true);
+  }
+
+  function openEditForm(festival: Festival) {
+    setEditing(festival);
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    setEditing(null);
+  }
 
   function rowFromForm(fd: FormData) {
     const dateValue = String(fd.get("festivalDate") || "").trim();
@@ -93,47 +101,35 @@ export default function AdminFestivalsPage() {
     };
   }
 
-  async function createFestival(e: FormEvent<HTMLFormElement>) {
+  async function submitForm(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
     const row = rowFromForm(new FormData(e.currentTarget));
-    let { error } = await supabase.from("festivals").insert(row);
+    const isEdit = Boolean(editing);
+    let { error } = isEdit
+      ? await supabase.from("festivals").update(row).eq("id", editing!.id)
+      : await supabase.from("festivals").insert(row);
     if (error && /pic_url/.test(error.message || "")) {
-      const { pic_url: _drop, ...withoutPic } = row;
-      ({ error } = await supabase.from("festivals").insert(withoutPic));
+      const withoutPic: Record<string, unknown> = { ...row };
+      delete withoutPic.pic_url;
+      ({ error } = isEdit
+        ? await supabase.from("festivals").update(withoutPic).eq("id", editing!.id)
+        : await supabase.from("festivals").insert(withoutPic));
     }
     setState(
       error
-        ? { ok: false, message: `Could not add festival: ${error.message}. ${WRITE_HINT}` }
-        : { ok: true, message: "Festival added. BeeLert will greet on this date at 08:00 IST." },
+        ? { ok: false, message: `Could not ${isEdit ? "update" : "add"} festival: ${error.message}. ${WRITE_HINT}` }
+        : { ok: true, message: isEdit ? "Festival updated." : "Festival added. BeeLert will greet on this date at 06:00 IST." },
     );
     if (!error) {
-      e.currentTarget.reset();
-      load();
-    }
-  }
-
-  async function saveEdit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!editing) return;
-    const supabase = getSupabaseBrowserClient();
-    if (!supabase) return;
-    const row = rowFromForm(new FormData(e.currentTarget));
-    let { error } = await supabase.from("festivals").update(row).eq("id", editing.id);
-    if (error && /pic_url/.test(error.message || "")) {
-      const { pic_url: _drop, ...withoutPic } = row;
-      ({ error } = await supabase.from("festivals").update(withoutPic).eq("id", editing.id));
-    }
-    setState(error ? { ok: false, message: `Could not update festival: ${error.message}. ${WRITE_HINT}` } : { ok: true, message: "Festival updated." });
-    if (!error) {
-      setEditing(null);
+      closeForm();
       load();
     }
   }
 
   async function deleteFestival(festival: Festival) {
-    if (!window.confirm(`Delete "${festival.name}" (${formatFestivalDate(festival.festival_date)})? The bot will no longer greet on this festival.`)) return;
+    if (!window.confirm(`Delete "${festival.name}" (${formatYmd(festival.festival_date)})? The bot will no longer greet on this festival.`)) return;
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
     const { error } = await supabase.from("festivals").delete().eq("id", festival.id);
@@ -177,109 +173,131 @@ export default function AdminFestivalsPage() {
           <h1 className="font-display text-4xl font-bold text-white">Manage Festivals</h1>
           <p className="mt-3 text-muted">
             Only Captain Basher can create, edit, or delete festivals. BeeLert reads this table from the Aura DB
-            and sends the greeting at 08:00 IST on the exact festival date.
+            and sends the greeting at 06:00 IST on the exact festival date.
           </p>
         </div>
-        <Link href="/admin" className="btn btn-secondary">Admin overview</Link>
-      </div>
-
-      <div className="mt-8">
-        <FormMessage state={state} />
-      </div>
-
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
-        <section className="panel p-6">
-          <h2 className="font-display text-2xl font-bold text-white">Add festival</h2>
-          <form onSubmit={createFestival} className="mt-5 space-y-4">
-            <Field label="Festival name" name="festivalName" required placeholder="e.g. Pongal" />
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Festival date" name="festivalDate" type="date" required hint="Year is set automatically from this date." />
-              <Field label="Emoji" name="emoji" placeholder="🎉" hint="Shown in the bot greeting." />
-            </div>
-            <Field label="Type" name="type" placeholder="hindu / muslim / christian / global" />
-            <Field label="Festival wish picture URL" name="festivalPicUrl" placeholder="https://..." hint="Attached to the festival wish post (e.g. GitHub raw image URL)." />
-            <button type="submit" className="btn btn-primary">Add festival</button>
-          </form>
-
-          <h2 className="mt-10 font-display text-2xl font-bold text-white">Year rollover</h2>
-          <p className="mt-2 text-sm text-muted">
-            The bot matches the full date (e.g. 2027-01-14), so move every date one year ahead each January.
-          </p>
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            className="btn btn-secondary mt-4"
+            className="btn btn-secondary"
             onClick={rollAllOneYear}
             disabled={rolling || festivals.length === 0}
+            title="Move every date one year ahead (run each January — the bot matches the full date)"
           >
             {rolling ? "Rolling dates…" : "Roll all dates +1 year"}
           </button>
-        </section>
+          <Link href="/admin" className="btn btn-secondary">Admin overview</Link>
+          <button type="button" className="btn btn-primary" onClick={openAddForm}>+ Add festival</button>
+        </div>
+      </div>
 
-        <section className="panel p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-2xl font-bold text-white">Festivals</h2>
-            {!loading && (
-              <span className="badge badge-muted">
-                {festivals.length} total · {upcomingCount} upcoming
-              </span>
-            )}
-          </div>
-          <div className="mt-5 space-y-4">
-            {loading ? (
-              <p className="text-sm text-muted">Loading festivals...</p>
-            ) : festivals.length === 0 ? (
-              <p className="text-sm text-muted">No festivals in the database yet. Add the first one.</p>
-            ) : (
-              festivals.map((f) => {
-                const upcoming = f.festival_date >= today;
-                return (
-                  <div key={f.id} className="rounded-xl border border-line bg-[#141c28] p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-white">
-                          {f.emoji} {f.name}
-                        </p>
-                        <p className="mt-1 text-xs text-muted">
-                          {formatFestivalDate(f.festival_date)}
-                          {f.type ? ` · ${f.type}` : ""}
-                          {f.year ? ` · ${f.year}` : ""}
-                        </p>
+      {!formOpen && (
+        <div className="mt-8">
+          <FormMessage state={state} />
+        </div>
+      )}
+
+      <section className="panel mt-8 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-2xl font-bold text-white">Festivals</h2>
+          {!loading && (
+            <span className="badge badge-muted">
+              {festivals.length} total · {upcomingCount} upcoming
+            </span>
+          )}
+        </div>
+
+        <div className="mt-5 overflow-x-auto">
+          <table className="w-full min-w-[640px] text-left text-sm">
+            <thead>
+              <tr className="border-b border-line text-xs uppercase tracking-wide text-muted">
+                <th scope="col" className="px-4 py-3 font-semibold">Festival</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Date</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Type</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Picture</th>
+                <th scope="col" className="px-4 py-3 font-semibold">Status</th>
+                <th scope="col" className="px-4 py-3 text-right font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-muted">Loading festivals...</td>
+                </tr>
+              ) : festivals.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-muted">
+                    No festivals in the database yet. Click <span className="font-semibold text-white">+ Add festival</span> (top right) to add the first one.
+                  </td>
+                </tr>
+              ) : (
+                festivals.map((f) => {
+                  const upcoming = f.festival_date >= today;
+                  return (
+                    <tr key={f.id} className="border-b border-line/60 last:border-b-0">
+                      <td className="px-4 py-3 font-semibold text-white">
+                        {f.emoji} {f.name}
+                        {f.year ? <span className="ml-2 text-xs font-normal text-muted">{f.year}</span> : null}
+                      </td>
+                      <td className="px-4 py-3 text-[#dbe4f0]">{formatYmd(f.festival_date)}</td>
+                      <td className="px-4 py-3 text-muted">{f.type || "—"}</td>
+                      <td className="px-4 py-3">
                         {f.pic_url ? (
-                          <p className="mt-1 text-xs text-muted">
-                            <a href={f.pic_url} target="_blank" rel="noreferrer noopener" className="underline">Wish picture ↗</a>
-                          </p>
-                        ) : null}
-                      </div>
-                      <div className="flex items-center gap-2">
+                          <a href={f.pic_url} target="_blank" rel="noreferrer noopener" className="text-accent underline">Wish picture ↗</a>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
                         <span className={upcoming ? "badge badge-muted" : "badge badge-muted opacity-60"}>
                           {upcoming ? "Upcoming" : "Past"}
                         </span>
-                        <button type="button" className="btn btn-ghost !py-1.5 text-xs" onClick={() => setEditing(editing?.id === f.id ? null : f)}>Edit</button>
-                        <button type="button" className="btn btn-danger !py-1.5 text-xs" onClick={() => deleteFestival(f)}>Delete</button>
-                      </div>
-                    </div>
-                    {editing?.id === f.id && (
-                      <form onSubmit={saveEdit} className="mt-4 space-y-4 border-t border-line pt-4">
-                        <Field label="Festival name" name="festivalName" required defaultValue={f.name} />
-                        <div className="grid gap-4 sm:grid-cols-2">
-                          <Field label="Festival date" name="festivalDate" type="date" required defaultValue={f.festival_date} />
-                          <Field label="Emoji" name="emoji" defaultValue={f.emoji} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center justify-end gap-2">
+                          <button type="button" className="btn btn-ghost !py-1.5 text-xs" onClick={() => openEditForm(f)}>Edit</button>
+                          <button type="button" className="btn btn-danger !py-1.5 text-xs" onClick={() => deleteFestival(f)}>Delete</button>
                         </div>
-                        <Field label="Type" name="type" defaultValue={f.type} placeholder="hindu / muslim / christian / global" />
-                        <Field label="Festival wish picture URL" name="festivalPicUrl" defaultValue={f.pic_url ?? ""} placeholder="https://..." hint="Attached to the festival wish post." />
-                        <div className="flex gap-2">
-                          <button type="submit" className="btn btn-primary !py-2 text-sm">Save changes</button>
-                          <button type="button" className="btn btn-ghost text-sm" onClick={() => setEditing(null)}>Cancel</button>
-                        </div>
-                      </form>
-                    )}
-                  </div>
-                );
-              })
-            )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {formOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:items-center"
+          onClick={(e) => { if (e.target === e.currentTarget) closeForm(); }}
+        >
+          <div className="panel w-full max-w-lg p-6" role="dialog" aria-modal="true" aria-label={editing ? "Edit festival" : "Add festival"}>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="font-display text-2xl font-bold text-white">{editing ? "Edit festival" : "Add festival"}</h2>
+              <button type="button" className="btn btn-ghost !px-2 !py-1 text-sm" onClick={closeForm} aria-label="Close">✕</button>
+            </div>
+            <div className="mt-4">
+              <FormMessage state={state} />
+            </div>
+            {/* key remounts the fields so defaults always match the opened festival */}
+            <form key={editing?.id ?? "new"} onSubmit={submitForm} className="mt-5 space-y-4">
+              <Field label="Festival name" name="festivalName" required defaultValue={editing?.name || ""} placeholder="e.g. Pongal" />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Festival date" name="festivalDate" type="date" required defaultValue={editing?.festival_date || ""} hint="Year is set automatically from this date." />
+                <Field label="Emoji" name="emoji" defaultValue={editing?.emoji || ""} placeholder="🎉" hint="Shown in the bot greeting." />
+              </div>
+              <Field label="Type" name="type" defaultValue={editing?.type || ""} placeholder="hindu / muslim / christian / global" />
+              <Field label="Festival wish picture URL" name="festivalPicUrl" defaultValue={editing?.pic_url ?? ""} placeholder="https://..." hint="Attached to the festival wish post (e.g. GitHub raw image URL)." />
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button type="submit" className="btn btn-primary">{editing ? "Save changes" : "Add festival"}</button>
+                <button type="button" className="btn btn-ghost" onClick={closeForm}>Cancel</button>
+              </div>
+            </form>
           </div>
-        </section>
-      </div>
+        </div>
+      )}
     </main>
   );
 }
